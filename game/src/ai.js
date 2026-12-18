@@ -1,9 +1,9 @@
 // Tidebound Duel — the Keeper's brain, also used to pilot both sides in the
-// balance simulator. Two skill levels share one scoring core:
-//   skill 1 (basic):  greedy, plays the first affordable card it likes and
-//                     sometimes wastes a finisher early.
-//   skill 2 (skilled): hunts lethal, chains same-suit combos, defends when
-//                     hurt, and holds its biggest strike for the kill.
+// balance simulator. Two skill levels:
+//   skill 1 (basic):  greedy scoring, plays the first affordable card it
+//                     likes and sometimes wastes a finisher early.
+//   skill 2 (skilled): exact turn planner — searches every play sequence,
+//                     prices the foe's counter, and replans after each draw.
 
 import { canPlay, comboBonus, playCard, endTurn, MAX_HP } from './engine.js';
 
@@ -75,8 +75,102 @@ function scoreCard(state, side, foe, card, skill) {
   return score;
 }
 
+// ---- Exact turn planner (skill 2) -------------------------------------
+// Receding-horizon search over every play sequence from the current hand.
+// Leaf value prices damage, shield, mending, drawn cards and survival
+// against the foe's best counter next turn. Drawn cards are valued in
+// expectation; after a real draw the planner simply runs again. This
+// replaces greedy one-card scoring for skilled play: lethal lines that
+// need a same-suit opener, draw-into-lethal turns and survival blocks
+// all fall out of the search instead of hand-tuned thresholds.
+const SUIT_IDX = { Ember: 0, Tide: 1, Leaf: 2, Stone: 3 };
+
+function foeBestDamage(foe, energy) {
+  const strikes = foe.hand.filter((c) => c.kind === 'strike');
+  let best = 0;
+  const n = strikes.length;
+  for (let mask = 0; mask < (1 << n); mask++) {
+    let cost = 0;
+    const suits = new Set();
+    let dmg = 0;
+    const chosen = [];
+    for (let i = 0; i < n; i++) if (mask & (1 << i)) chosen.push(strikes[i]);
+    chosen.sort((a, b) => a.cost - b.cost);
+    let ok = true;
+    for (const c of chosen) {
+      cost += c.cost;
+      if (cost > energy) { ok = false; break; }
+      dmg += c.power + (suits.has(c.suit) ? 2 : 0);
+      suits.add(c.suit);
+    }
+    if (ok && dmg > best) best = dmg;
+  }
+  return best;
+}
+
+function planTurn(state, side, foe) {
+  const foeGuard0 = foe.hp + foe.shield;
+  const nextRound = state.turn === 'keeper' ? state.round + 1 : state.round;
+  const foeEnergy = Math.min(nextRound, 7);
+  const foeThreat = foeBestDamage(foe, foeEnergy) + 5; // foe draws 1 before countering
+  const hand = side.hand;
+  const n = hand.length;
+  const startSuits = side.suitsPlayed.reduce((m, s) => m | (1 << SUIT_IDX[s]), 0);
+  const memo = new Map();
+
+  function leafValue(dmg, shieldGain, healGain, drawn) {
+    if (dmg >= foeGuard0) return 10000 + dmg;
+    let v = dmg * 2.3;
+    const guardAfter = side.hp + side.shield + shieldGain + healGain;
+    // Shield points count fully up to the incoming threat, then fade value.
+    const shieldUseful = Math.min(shieldGain, Math.max(0, foeThreat - side.shield));
+    v += shieldUseful * 1.25 + (shieldGain - shieldUseful) * 0.35;
+    v += healGain * (side.hp <= 14 ? 1.5 : 0.6);
+    v += drawn * 4.2;
+    if (guardAfter <= foeThreat) v -= 60 + (foeThreat - guardAfter) * 3; // counter kills us
+    else if (guardAfter <= foeThreat + 4) v -= 12; // counter leaves us critical
+    return v;
+  }
+
+  function search(mask, energy, suits, dmg, shieldGain, healGain, drawn) {
+    const key = `${mask}|${suits}|${dmg}|${shieldGain}|${healGain}|${drawn}`;
+    if (memo.has(key)) return memo.get(key);
+    let best = { value: leafValue(dmg, shieldGain, healGain, drawn), first: -1 };
+    if (dmg < foeGuard0) {
+      for (let i = 0; i < n; i++) {
+        if (mask & (1 << i)) continue;
+        const card = hand[i];
+        if (card.cost > energy) continue;
+        const power = card.power + (suits & (1 << SUIT_IDX[card.suit]) ? 2 : 0);
+        const ns = suits | (1 << SUIT_IDX[card.suit]);
+        let sub;
+        if (card.kind === 'strike') sub = search(mask | (1 << i), energy - card.cost, ns, dmg + power, shieldGain, healGain, drawn);
+        else if (card.kind === 'shield') sub = search(mask | (1 << i), energy - card.cost, ns, dmg, shieldGain + power, healGain, drawn);
+        else if (card.kind === 'mend') {
+          const heal = Math.min(power, MAX_HP - side.hp - healGain);
+          sub = search(mask | (1 << i), energy - card.cost, ns, dmg, shieldGain, healGain + Math.max(0, heal), drawn);
+        } else sub = search(mask | (1 << i), energy - card.cost, ns, dmg, shieldGain, healGain, drawn + power);
+        if (sub.value > best.value) best = { value: sub.value, first: i };
+      }
+    }
+    memo.set(key, best);
+    return best;
+  }
+
+  return search(0, side.energy, startSuits, 0, 0, 0, 0);
+}
+
 export function aiTakeTurn(state, side, foe, skill = 2) {
   let guard = 0;
+  if (skill === 2) {
+    while (!state.over && guard++ < 30) {
+      const plan = planTurn(state, side, foe);
+      if (plan.first < 0) break;
+      playCard(state, side, foe, plan.first);
+    }
+    if (!state.over) endTurn(state);
+    return;
+  }
   while (!state.over && guard++ < 30) {
     const idxs = playableIndexes(side);
     if (idxs.length === 0) break;
