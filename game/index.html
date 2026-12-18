@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Tidebound Duel: an original card duel against the Keeper. Four suits, suit combos, shield, healing and an AI that plays for lethal.">
+<title>Tidebound Duel — a card duel against the Keeper</title>
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<main id="table" aria-label="Tidebound Duel card table">
+  <header id="topbar">
+    <div class="brand"><span class="brand-mark">◈</span> TIDEBOUND DUEL</div>
+    <div id="round-chip" class="chip">Round 1</div>
+    <div id="score-chip" class="chip">Wins 0 · Losses 0</div>
+  </header>
+
+  <section id="keeper-zone" class="fighter keeper">
+    <div class="fighter-head">
+      <div class="portrait keeper-face" aria-hidden="true">♜</div>
+      <div class="fighter-meta">
+        <div class="fighter-name">The Keeper <span class="tag">AI opponent</span></div>
+        <div class="bars">
+          <div class="bar hp"><div id="keeper-hp-fill" class="fill"></div><span id="keeper-hp-text">30 / 30</span></div>
+          <div class="bar shield"><div id="keeper-shield-fill" class="fill"></div><span id="keeper-shield-text">Shield 0</span></div>
+        </div>
+      </div>
+      <div class="piles">
+        <div class="pile" title="Keeper deck">🂠 <span id="keeper-deck">24</span></div>
+        <div class="pile" title="Keeper discard">✕ <span id="keeper-discard">0</span></div>
+      </div>
+    </div>
+    <div id="keeper-hand" class="hand hand-back" aria-label="Keeper hand (face down)"></div>
+  </section>
+
+  <section id="arena">
+    <div id="played-row" aria-live="polite"></div>
+    <div id="banner"></div>
+    <div id="floaters"></div>
+  </section>
+
+  <section id="player-zone" class="fighter player">
+    <div class="fighter-head">
+      <div class="portrait player-face" aria-hidden="true">♞</div>
+      <div class="fighter-meta">
+        <div class="fighter-name">You <span class="tag">challenger</span></div>
+        <div class="bars">
+          <div class="bar hp"><div id="player-hp-fill" class="fill"></div><span id="player-hp-text">30 / 30</span></div>
+          <div class="bar shield"><div id="player-shield-fill" class="fill"></div><span id="player-shield-text">Shield 0</span></div>
+        </div>
+      </div>
+      <div class="energy-box">
+        <div class="energy-label">Energy</div>
+        <div id="energy-pips"></div>
+      </div>
+      <div class="piles">
+        <div class="pile" title="Your deck">🂠 <span id="player-deck">24</span></div>
+        <div class="pile" title="Your discard">✕ <span id="player-discard">0</span></div>
+      </div>
+    </div>
+    <div id="player-hand" class="hand" aria-label="Your hand"></div>
+    <div id="controls">
+      <button id="end-turn" type="button">End turn ⏎</button>
+      <button id="restart" type="button">New duel (R)</button>
+      <div id="hint">Click a card or press 1–7 to play it · Enter ends your turn · Same-suit chain = +2 combo</div>
+    </div>
+  </section>
+
+  <aside id="log-panel">
+    <h2>Duel log</h2>
+    <ol id="log"></ol>
+  </aside>
+
+  <div id="overlay"></div>
+</main>
+<script type="module" src="./src/ui.js"></script>
+</body>
+</html>
